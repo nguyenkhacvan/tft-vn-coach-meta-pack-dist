@@ -1,0 +1,45 @@
+name: publish-meta-pack
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 */6 * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-meta-pack
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Probe OP.GG MCP
+        run: python tools/meta_pack/probe_opgg_mcp.py --out-dir artifacts/meta-pack
+      - name: Validate meta pack
+        run: python tools/meta_pack/validate_pack.py artifacts/meta-pack/meta-pack.json
+      - name: Collect static data (Data Dragon vi_VN)
+        run: python tools/meta_pack/collect_static.py --out artifacts/meta-pack/static.json
+      - name: Build full pack
+        run: python tools/meta_pack/build_full_pack.py --crosscheck artifacts/meta-pack/none.json
+      - name: Make public pack
+        run: python tools/meta_pack/make_public_pack.py
+      - name: Validate public pack
+        run: python tools/meta_pack/validate_pack.py dist/full-pack.json --manifest dist/manifest.json --public
+      - name: Sample check
+        run: python tools/meta_pack/sample_check.py dist/full-pack.json
+      - name: Publish release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="pack-$(date -u +%Y%m%d-%H%M)"
+          gh release create "$TAG" dist/manifest.json dist/full-pack.json \
+            --title "Meta pack $TAG" \
+            --notes "pack_id and SHA-256 are in manifest.json"
