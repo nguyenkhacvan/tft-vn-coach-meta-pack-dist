@@ -1,0 +1,35 @@
+{
+  "pack_id": "2026-12-21-dd5f36aba064",
+  "generated_at_utc": "2026-12-21T04:47:42.519465+00:00",
+  "schema_version": 2,
+  "allow_public_publish": true,
+  "patch": "19.2",
+  "patch_inference": {
+    "patch_from_opgg": null,
+    "inferred_patch": "19.2",
+    "basis": "curated shop_odds patch + ddragon_version + probe time; OP.GG MCP returns no patch field",
+    "ddragon_version": "16.24.1",
+    "probe_generated_at_utc": "2026-12-21T04:47:37.714350+00:00",
+    "confidence": "medium_inferred"
+  },
+  "rank_segment": null,
+  "region_segment": null,
+  "segment_confidence": "low_unknown_segment",
+  "ddragon_version": "16.24.1",
+  "components_sha256": {
+    "meta": "c172274409a82089523f9550c7fbb6ef4f33f1dc9c4102f33357cdd7dad73996",
+    "static": "8ea61e81401a1aab2cab325bb20f9902d7763053cd4f48c8cea3ca315e641afa",
+    "shop_odds": "1b0b9de95aacecab47fe72bf6b7e3ced97f7b839b4bc7152f2dafcf683a9f7ee",
+    "rule_pack": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+  },
+  "deck_count": 51,
+  "static_counts": {
+    "champions": 94,
+    "traits": 50,
+    "items": 170,
+    "augments": 346
+  },
+  "rule_pack_status": "awaiting_approval",
+  "full_pack_sha256": "0de739a93aeeed1c4682f2720c3ba2fe6f3f8c61fa72ab12b81e1f3223056fba",
+  "pack_url": "https://github.com/nguyenkhacvan/tft-vn-coach-meta-pack-dist/releases/latest/download/full-pack.json"
+}
