@@ -66,6 +66,14 @@ class FullPackTests(unittest.TestCase):
     def _static(self):
         payloads = {n: {"data": {f"{n}{i}": {"id": i} for i in range(c)}}
                     for n, c in [("champions",60),("traits",20),("items",40),("augments",40)]}
+        payloads["unlockables"] = {"data": {
+            f"champions{i}": {"requiredPlayerLevel": 7,
+                              "requiresPostCombatUnlock": True,
+                              "fieldInCombat": True,
+                              "conditions": [{"name": f"champions{i}_Unlock",
+                                              "description": '1 <img id="Icon.X"/> Giáp Lưới  cho Xạ Thủ.',
+                                              "requiredValue": 1}]}
+            for i in range(12)}}
         return collect_static.build_static("16.24.1", payloads)
     def _odds(self):
         return json.loads((Path(__file__).resolve().parents[1]/"data"/"shop_odds.json").read_text())
@@ -113,6 +121,46 @@ class FullPackTests(unittest.TestCase):
         pack["segment_confidence"] = "high"
         self.assertTrue(any("segment_confidence" in e for e in validate_pack.validate(pack)))
 
+    def test_unlockables_cleaned_and_counted(self):
+        static = self._static()
+        self.assertEqual(static["counts"]["unlockables"], 12)
+        desc = static["data"]["unlockables"]["champions0"]["conditions"][0]["description"]
+        self.assertEqual(desc, "1 Giáp Lưới cho Xạ Thủ.")
+        meta = sample_pack(decks=[{"id":str(i),"units":[]} for i in range(12)])
+        pack, manifest = build_full_pack.build(meta, static, self._odds(),
+                                               {"approved":False})
+        self.assertEqual(manifest["unlockables_count"], 12)
+        self.assertEqual(manifest["static_counts"]["unlockables"], 12)
+        self.assertEqual(validate_pack.validate_manifest(pack, manifest), [])
+        self.assertEqual(collect_static.clean_description('a <img id="Icon.Y"/>  b'), "a b")
+
+    def test_unlockables_malformed_fails_closed(self):
+        with self.assertRaises(ValueError):
+            collect_static.normalize_unlockables({"X": {"conditions": []}})
+        with self.assertRaises(ValueError):
+            collect_static.normalize_unlockables(
+                {"X": {"conditions": [{"name": "n", "description": "d"}]}})
+
+    def test_validator_rejects_unknown_unlockable_key_and_bad_condition(self):
+        meta = sample_pack(decks=[{"id":str(i),"units":[]} for i in range(12)])
+        pack, _ = build_full_pack.build(meta, self._static(), self._odds(),
+                                       {"approved":False})
+        self.assertEqual(validate_pack.validate(pack), [])
+        pack["static"]["data"]["unlockables"]["DA_NotAChampion19"] = \
+            pack["static"]["data"]["unlockables"]["champions0"]
+        pack["static"]["counts"]["unlockables"] += 1
+        self.assertTrue(any("not in champions" in e for e in validate_pack.validate(pack)))
+        pack2, _ = build_full_pack.build(meta, self._static(), self._odds(),
+                                        {"approved":False})
+        pack2["static"]["data"]["unlockables"]["champions0"]["conditions"] = []
+        self.assertTrue(any("conditions" in e for e in validate_pack.validate(pack2)))
+        pack2["static"]["data"]["unlockables"]["champions0"]["conditions"] = [
+            {"name": "n", "description": "d", "requiredValue": 1}]
+        pack2["static"]["data"]["unlockables"]["champions0"]["requiredPlayerLevel"] = -1
+        self.assertTrue(any("requiredPlayerLevel" in e for e in validate_pack.validate(pack2)))
+
+    @unittest.skipUnless((Path(__file__).resolve().parents[1]/"tools"/"meta_pack"/"collect_metatft_crosscheck.py").exists(),
+                         "cross-check collector only in private repo")
     def test_metatft_crosscheck_internal_only(self):
         import importlib.util
         spec=importlib.util.spec_from_file_location("cc","tools/meta_pack/collect_metatft_crosscheck.py")
