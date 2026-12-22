@@ -2,19 +2,21 @@
 """Collect TFT static data by patch from Data Dragon (no Riot API key).
 
 Fetches versions.json, pins the newest version, then vi_VN
-tft-champion/tft-trait/tft-item/tft-augments. Fail-closed: any fetch
+tft-champion/tft-trait/tft-item/tft-augments/tft-unlockable. Fail-closed: any fetch
 error or implausible count aborts without writing a partial pack.
 --from-dir reads local fixture JSONs (offline tests / manual snapshot).
 """
 from __future__ import annotations
-import argparse, hashlib, json, sys, urllib.request
+import argparse, hashlib, json, re, sys, urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
 BASE = "https://ddragon.leagueoflegends.com"
 FILES = {"champions": "tft-champion.json", "traits": "tft-trait.json",
-         "items": "tft-item.json", "augments": "tft-augments.json"}
-MIN_COUNTS = {"champions": 50, "traits": 10, "items": 20, "augments": 20}
+         "items": "tft-item.json", "augments": "tft-augments.json",
+         "unlockables": "tft-unlockable.json"}
+MIN_COUNTS = {"champions": 50, "traits": 10, "items": 20, "augments": 20,
+              "unlockables": 10}
 
 def fetch_json(url: str, timeout: float = 30.0):
     req = urllib.request.Request(url, headers={"User-Agent": "tft-vn-coach-meta-pack/0.2"})
@@ -31,10 +33,40 @@ def normalize(raw: dict) -> dict:
         return raw
     raise ValueError("static payload has no data object")
 
+def clean_description(text: str) -> str:
+    """Drop <img .../> icon tags, collapse whitespace; keep wording as-is."""
+    return re.sub(r"\s+", " ", re.sub(r"<img\b[^>]*/>", " ", text)).strip()
+
+def normalize_unlockables(data: dict) -> dict:
+    """Validate unlockable entries and clean condition descriptions.
+
+    Keyed by champion ID; each entry keeps requiredPlayerLevel,
+    requiresPostCombatUnlock, fieldInCombat and conditions[] verbatim
+    except description icon tags. Malformed entries fail closed.
+    """
+    out = {}
+    for champ_id, entry in data.items():
+        if not isinstance(entry, dict):
+            raise ValueError(f"unlockables[{champ_id}] must be an object")
+        conds = entry.get("conditions")
+        if not isinstance(conds, list) or not conds:
+            raise ValueError(f"unlockables[{champ_id}].conditions must be non-empty")
+        cleaned = []
+        for c in conds:
+            if not isinstance(c, dict) or not c.get("name") \
+                    or not isinstance(c.get("description"), str) \
+                    or "requiredValue" not in c:
+                raise ValueError(f"unlockables[{champ_id}] condition malformed: {c!r}")
+            cleaned.append({**c, "description": clean_description(c["description"])})
+        out[champ_id] = {**entry, "conditions": cleaned}
+    return out
+
 def build_static(version: str, payloads: dict, locale: str = "vi_VN") -> dict:
     sections, counts, hashes = {}, {}, {}
     for name, raw in payloads.items():
         data = normalize(raw)
+        if name == "unlockables":
+            data = normalize_unlockables(data)
         if len(data) < MIN_COUNTS[name]:
             raise ValueError(f"{name} count {len(data)} < {MIN_COUNTS[name]} (fail-closed)")
         sections[name] = data

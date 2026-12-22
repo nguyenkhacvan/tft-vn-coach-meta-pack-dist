@@ -38,9 +38,35 @@ def validate(pack: dict, public: bool = False) -> list[str]:
     if not isinstance(decks, list) or len(decks) < 10:
         e.append("meta.decks must list >=10 decks (fail-closed)")
     counts = (pack.get("static") or {}).get("counts") or {}
-    for k, minimum in {"champions": 50, "traits": 10, "items": 20, "augments": 20}.items():
+    for k, minimum in {"champions": 50, "traits": 10, "items": 20, "augments": 20,
+                       "unlockables": 10}.items():
         if not isinstance(counts.get(k), int) or counts[k] < minimum:
             e.append(f"static.counts.{k} implausible: {counts.get(k)!r}")
+    static_data = (pack.get("static") or {}).get("data") or {}
+    unlockables = static_data.get("unlockables")
+    champions = static_data.get("champions") or {}
+    if not isinstance(unlockables, dict) or not unlockables:
+        e.append("static.data.unlockables must be a non-empty dict")
+    else:
+        if counts.get("unlockables") != len(unlockables):
+            e.append("static.counts.unlockables must equal len(unlockables)")
+        unknown = sorted(set(unlockables) - set(champions))
+        if unknown:
+            e.append(f"unlockables keys not in champions: {unknown}")
+        for champ_id, entry in unlockables.items():
+            if not isinstance(entry, dict):
+                e.append(f"unlockables[{champ_id}] must be an object"); continue
+            lvl = entry.get("requiredPlayerLevel")
+            if not isinstance(lvl, int) or isinstance(lvl, bool) or lvl < 0:
+                e.append(f"unlockables[{champ_id}].requiredPlayerLevel must be int >= 0")
+            conds = entry.get("conditions")
+            if not isinstance(conds, list) or not conds:
+                e.append(f"unlockables[{champ_id}].conditions must be non-empty"); continue
+            for c in conds:
+                if not isinstance(c, dict) or not c.get("name") \
+                        or not isinstance(c.get("description"), str) or not c["description"] \
+                        or "requiredValue" not in c:
+                    e.append(f"unlockables[{champ_id}] condition needs name/description/requiredValue")
     odds = (pack.get("shop_odds") or {}).get("shop_odds_percent_by_level") or {}
     for lvl in range(1, 12):
         row = odds.get(str(lvl))
@@ -80,6 +106,9 @@ def validate_manifest(pack: dict, manifest: dict, public: bool = False) -> list[
         e.append("manifest pack_id mismatch")
     if manifest.get("full_pack_sha256") != _sha(pack):
         e.append("manifest full_pack_sha256 mismatch")
+    unlockables = (((pack.get("static") or {}).get("data") or {}).get("unlockables") or {})
+    if manifest.get("unlockables_count") != len(unlockables):
+        e.append("manifest unlockables_count mismatch")
     for k, digest in (manifest.get("components_sha256") or {}).items():
         if digest != _sha(pack.get(k)):
             e.append(f"manifest component hash mismatch: {k}")

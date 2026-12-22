@@ -99,6 +99,7 @@ def build(meta: dict, static: dict, odds: dict, rule: dict, cross: dict | None =
                 "components_sha256": {k: sha(pack[k]) for k in ("meta", "static", "shop_odds", "rule_pack", "cross_check")},
                 "deck_count": len(pack["meta"]["decks"]),
                 "static_counts": static.get("counts"),
+                "unlockables_count": (static.get("counts") or {}).get("unlockables"),
                 "rule_pack_status": pack["rule_pack_status"],
                 "cross_check": {k: pack["cross_check"].get(k) for k in
                                 ("source","status","patch","patch_agreement","region_segment",
