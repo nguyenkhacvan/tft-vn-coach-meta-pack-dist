@@ -80,25 +80,30 @@ class FullPackTests(unittest.TestCase):
     def test_static_fail_closed_on_small_counts(self):
         with self.assertRaises(ValueError):
             collect_static.build_static("x", {n:{"data":{}} for n in collect_static.FILES})
-    def test_full_pack_unapproved_rules_excluded_and_valid(self):
+    def test_full_pack_contains_no_rule_pack_and_validates(self):
         meta = sample_pack(decks=[{"id":str(i),"units":[]} for i in range(12)])
-        pack, manifest = build_full_pack.build(meta, self._static(), self._odds(),
-                                               {"approved":False,"status":"awaiting_approval","rules":[1]})
-        self.assertIsNone(pack["rule_pack"])
+        pack, manifest = build_full_pack.build(meta, self._static(), self._odds())
+        self.assertNotIn("rule_pack", pack)
+        self.assertNotIn("rule_pack", manifest)
+        self.assertNotIn("rule_pack", manifest["components_sha256"])
         self.assertEqual(validate_pack.validate(pack), [])
         self.assertEqual(validate_pack.validate_manifest(pack, manifest), [])
-    def test_full_pack_approved_rules_included(self):
+    def test_public_pack_strips_crosscheck_and_rejects_injected_rule_pack(self):
+        import make_public_pack
         meta = sample_pack(decks=[{"id":str(i),"units":[]} for i in range(12)])
-        rule = {"approved":True,"approved_by":"owner","approved_at_utc":"2026-12-21T00:00:00Z","rules":[]}
-        pack, _ = build_full_pack.build(meta, self._static(), self._odds(), rule)
-        self.assertEqual(pack["rule_pack_status"], "approved")
-        self.assertEqual(validate_pack.validate(pack), [])
+        pack, manifest = build_full_pack.build(meta, self._static(), self._odds())
+        pub_pack, pub_man = make_public_pack.make_public(pack, manifest)
+        self.assertEqual(sorted(pub_man["components_sha256"].keys()), ["meta", "shop_odds", "static"])
+        self.assertEqual(validate_pack.validate(pub_pack, public=True), [])
+        self.assertEqual(validate_pack.validate_manifest(pub_pack, pub_man, public=True), [])
+        pub_pack["rule_pack"] = {"approved": True, "approved_by": "owner", "approved_at_utc": "2026-12-23T00:00:00Z"}
+        self.assertTrue(any("rule_pack" in e for e in validate_pack.validate(pub_pack, public=True)))
     def test_bad_odds_and_tampered_manifest_rejected(self):
         meta = sample_pack(decks=[{"id":str(i),"units":[]} for i in range(12)])
         odds = self._odds(); odds["shop_odds_percent_by_level"]["7"]=[1,1,1,1,1]
-        pack, manifest = build_full_pack.build(meta, self._static(), odds, {"approved":False})
+        pack, manifest = build_full_pack.build(meta, self._static(), odds)
         self.assertTrue(any("odds" in e for e in validate_pack.validate(pack)))
-        pack2, manifest2 = build_full_pack.build(meta, self._static(), self._odds(), {"approved":False})
+        pack2, manifest2 = build_full_pack.build(meta, self._static(), self._odds())
         manifest2["full_pack_sha256"]="0"*64
         self.assertTrue(validate_pack.validate_manifest(pack2, manifest2))
 
@@ -107,8 +112,7 @@ class FullPackTests(unittest.TestCase):
         meta = sample_pack(decks=[{"id":str(i),"units":[],
             "stat":{"label":{"avgPlacement":4.0,"top4Rate":55.0,"compsCount":500}}}
             for i in range(12)])
-        pack, manifest = build_full_pack.build(meta, self._static(), self._odds(),
-                                               {"approved":False})
+        pack, manifest = build_full_pack.build(meta, self._static(), self._odds())
         self.assertEqual(pack["patch_inference"]["confidence"], "medium_inferred")
         self.assertIsNone(pack["rank_segment"]); self.assertIsNone(pack["region_segment"])
         self.assertEqual(pack["segment_confidence"], "low_unknown_segment")
@@ -127,8 +131,7 @@ class FullPackTests(unittest.TestCase):
         desc = static["data"]["unlockables"]["champions0"]["conditions"][0]["description"]
         self.assertEqual(desc, "1 Giáp Lưới cho Xạ Thủ.")
         meta = sample_pack(decks=[{"id":str(i),"units":[]} for i in range(12)])
-        pack, manifest = build_full_pack.build(meta, static, self._odds(),
-                                               {"approved":False})
+        pack, manifest = build_full_pack.build(meta, static, self._odds())
         self.assertEqual(manifest["unlockables_count"], 12)
         self.assertEqual(manifest["static_counts"]["unlockables"], 12)
         self.assertEqual(validate_pack.validate_manifest(pack, manifest), [])
@@ -143,15 +146,13 @@ class FullPackTests(unittest.TestCase):
 
     def test_validator_rejects_unknown_unlockable_key_and_bad_condition(self):
         meta = sample_pack(decks=[{"id":str(i),"units":[]} for i in range(12)])
-        pack, _ = build_full_pack.build(meta, self._static(), self._odds(),
-                                       {"approved":False})
+        pack, _ = build_full_pack.build(meta, self._static(), self._odds())
         self.assertEqual(validate_pack.validate(pack), [])
         pack["static"]["data"]["unlockables"]["DA_NotAChampion19"] = \
             pack["static"]["data"]["unlockables"]["champions0"]
         pack["static"]["counts"]["unlockables"] += 1
         self.assertTrue(any("not in champions" in e for e in validate_pack.validate(pack)))
-        pack2, _ = build_full_pack.build(meta, self._static(), self._odds(),
-                                        {"approved":False})
+        pack2, _ = build_full_pack.build(meta, self._static(), self._odds())
         pack2["static"]["data"]["unlockables"]["champions0"]["conditions"] = []
         self.assertTrue(any("conditions" in e for e in validate_pack.validate(pack2)))
         pack2["static"]["data"]["unlockables"]["champions0"]["conditions"] = [
@@ -174,7 +175,7 @@ class FullPackTests(unittest.TestCase):
         cross=cc.parse(html)
         self.assertEqual((cross["patch"],cross["region_segment"],cross["sample_matches"],cross["comp_count"]),("19.2","VN2",12660,12))
         meta=sample_pack(decks=[{"id":str(i),"units":[]} for i in range(12)])
-        pack,manifest=build_full_pack.build(meta,self._static(),self._odds(),{"approved":False},cross)
+        pack,manifest=build_full_pack.build(meta,self._static(),self._odds(),cross)
         self.assertEqual(pack["cross_check"]["patch_agreement"],"match")
         self.assertIsNone(pack["rank_segment"])  # OP.GG segment not overwritten
         self.assertEqual(validate_pack.validate(pack),[])

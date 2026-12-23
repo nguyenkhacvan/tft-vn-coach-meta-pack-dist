@@ -47,12 +47,11 @@ def _cross_check(meta: dict, odds: dict, cross: dict | None) -> dict:
             "note": "VN2/all-rank segment is MetaTFT scope only; OP.GG segment "
                     "remains unknown, do not present OP.GG stats as VN2/rank stats."}
 
-def build(meta: dict, static: dict, odds: dict, rule: dict, cross: dict | None = None) -> tuple[dict, dict]:
+def build(meta: dict, static: dict, odds: dict, cross: dict | None = None) -> tuple[dict, dict]:
     if meta.get("allow_public_publish") is not False:
         raise ValueError("meta pack publish must be locked")
     if meta.get("source") != "opgg_mcp":
         raise ValueError("meta source must be opgg_mcp")
-    approved = rule.get("approved") is True and rule.get("approved_by") and rule.get("approved_at_utc")
     now = datetime.now(timezone.utc).isoformat()
     pack = {
         "schema_version": 2, "source": "opgg_mcp+data_dragon",
@@ -83,24 +82,22 @@ def build(meta: dict, static: dict, odds: dict, rule: dict, cross: dict | None =
                  "segment_confidence": meta.get("segment_confidence", "low_unknown_segment"),
                  "generated_at_utc": meta.get("generated_at_utc")},
         "static": static, "shop_odds": odds,
-        "rule_pack": rule if approved else None,
-        "rule_pack_status": "approved" if approved else rule.get("status", "awaiting_approval"),
         "cross_check": _cross_check(meta, odds, cross),
         "rollback": {"strategy": "app keeps active + last_known_good + bundled; "
                      "on any verify failure keep last_known_good, never partial-swap"},
     }
-    pack["pack_id"] = f"{now[:10]}-{sha({k: pack[k] for k in ('meta','static','shop_odds','rule_pack')})[:12]}"
+    pack["pack_id"] = f"{now[:10]}-{sha({k: pack[k] for k in ('meta','static','shop_odds')})[:12]}"
     manifest = {"pack_id": pack["pack_id"], "generated_at_utc": now,
                 "schema_version": 2, "allow_public_publish": False,
+                "min_app_version": pack["min_app_version"],
                 "patch": pack["patch"], "patch_inference": pack["patch_inference"],
                 "rank_segment": pack["rank_segment"], "region_segment": pack["region_segment"],
                 "segment_confidence": pack["segment_confidence"],
                 "ddragon_version": pack["ddragon_version"],
-                "components_sha256": {k: sha(pack[k]) for k in ("meta", "static", "shop_odds", "rule_pack", "cross_check")},
+                "components_sha256": {k: sha(pack[k]) for k in ("meta", "static", "shop_odds", "cross_check")},
                 "deck_count": len(pack["meta"]["decks"]),
                 "static_counts": static.get("counts"),
                 "unlockables_count": (static.get("counts") or {}).get("unlockables"),
-                "rule_pack_status": pack["rule_pack_status"],
                 "cross_check": {k: pack["cross_check"].get(k) for k in
                                 ("source","status","patch","patch_agreement","region_segment",
                                  "rank_segment","sample_matches","comp_count","internal_only")}}
@@ -112,7 +109,6 @@ def main(argv=None) -> int:
     p.add_argument("--meta", default="artifacts/meta-pack/meta-pack.json")
     p.add_argument("--static", default="artifacts/meta-pack/static.json")
     p.add_argument("--odds", default="data/shop_odds.json")
-    p.add_argument("--rules", default="data/approved_rule_pack.json")
     p.add_argument("--crosscheck", default="artifacts/meta-pack/metatft-crosscheck.json")
     p.add_argument("--out-dir", default="artifacts/meta-pack")
     a = p.parse_args(argv)
@@ -120,14 +116,14 @@ def main(argv=None) -> int:
         cross = (json.loads(Path(a.crosscheck).read_text(encoding="utf-8"))
                  if Path(a.crosscheck).exists() else None)
         pack, manifest = build(*(json.loads(Path(x).read_text(encoding="utf-8"))
-                                 for x in (a.meta, a.static, a.odds, a.rules)), cross)
+                                 for x in (a.meta, a.static, a.odds)), cross)
     except Exception as e:
         print(f"BUILD FAILED (fail-closed): {e}", file=sys.stderr); return 1
     out = Path(a.out_dir); out.mkdir(parents=True, exist_ok=True)
     (out / "full-pack.json").write_text(json.dumps(pack, ensure_ascii=False), encoding="utf-8")
     (out / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"OK full-pack id={pack['pack_id']} decks={manifest['deck_count']} "
-          f"static={manifest['static_counts']} rules={pack['rule_pack_status']}")
+          f"static={manifest['static_counts']}")
     return 0
 
 if __name__ == "__main__":

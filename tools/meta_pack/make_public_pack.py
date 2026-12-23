@@ -8,7 +8,8 @@ def sha(obj) -> str:
     return hashlib.sha256(json.dumps(obj, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 def make_public(pack: dict, manifest: dict) -> tuple[dict, dict]:
-    pack = {k: v for k, v in pack.items() if k != "cross_check"}
+    strip_keys = {"cross_check", "rule_pack", "rule_pack_status"}
+    pack = {k: v for k, v in pack.items() if k not in strip_keys}
     pack["allow_public_publish"] = True
     pack.pop("publish_locked_reason", None)
     pack["distribution"] = {
@@ -16,10 +17,10 @@ def make_public(pack: dict, manifest: dict) -> tuple[dict, dict]:
         "manifest_url": "https://github.com/nguyenkhacvan/tft-vn-coach-meta-pack-dist/releases/latest/download/manifest.json",
         "pack_url": "https://github.com/nguyenkhacvan/tft-vn-coach-meta-pack-dist/releases/latest/download/full-pack.json",
     }
-    manifest = {k: v for k, v in manifest.items() if k != "cross_check"}
+    manifest = {k: v for k, v in manifest.items() if k not in strip_keys}
     manifest["allow_public_publish"] = True
     manifest["components_sha256"] = {
-        k: sha(pack[k]) for k in ("meta", "static", "shop_odds", "rule_pack")
+        k: sha(pack[k]) for k in ("meta", "static", "shop_odds")
     }
     manifest["full_pack_sha256"] = sha(pack)
     manifest["pack_url"] = pack["distribution"]["pack_url"]
@@ -35,8 +36,8 @@ def main(argv=None) -> int:
         json.loads(Path(a.pack).read_text(encoding="utf-8")),
         json.loads(Path(a.manifest).read_text(encoding="utf-8")),
     )
-    if "cross_check" in pack or "cross_check" in manifest:
-        print("PUBLIC PACK FAILED: internal cross_check present", file=sys.stderr)
+    if any(k in pack or k in manifest for k in ("cross_check", "rule_pack")):
+        print("PUBLIC PACK FAILED: forbidden cross_check or rule_pack present", file=sys.stderr)
         return 1
     out = Path(a.out_dir); out.mkdir(parents=True, exist_ok=True)
     (out / "full-pack.json").write_text(json.dumps(pack, ensure_ascii=False), encoding="utf-8")

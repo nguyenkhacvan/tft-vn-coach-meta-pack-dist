@@ -72,9 +72,8 @@ def validate(pack: dict, public: bool = False) -> list[str]:
         row = odds.get(str(lvl))
         if not isinstance(row, list) or len(row) != 5 or sum(row) != 100:
             e.append(f"shop odds level {lvl} must be 5 values summing to 100")
-    rp = pack.get("rule_pack")
-    if rp is not None and not (rp.get("approved") is True and rp.get("approved_by") and rp.get("approved_at_utc")):
-        e.append("rule_pack present but not approved (only approved rule pack may ship)")
+    if "rule_pack" in pack:
+        e.append("pack must not contain rule_pack (rules live in app repo data/rule_pack.json)")
     if not pack.get("pack_id") or not pack.get("ddragon_version"):
         e.append("pack_id and ddragon_version required")
     pi = pack.get("patch_inference") or {}
@@ -102,6 +101,8 @@ def validate_manifest(pack: dict, manifest: dict, public: bool = False) -> list[
         e.append(f"manifest allow_public_publish must be {public}")
     if public and "cross_check" in manifest:
         e.append("public manifest must not contain cross_check")
+    if "rule_pack" in manifest:
+        e.append("manifest must not contain rule_pack")
     if manifest.get("pack_id") != pack.get("pack_id"):
         e.append("manifest pack_id mismatch")
     if manifest.get("full_pack_sha256") != _sha(pack):
@@ -109,7 +110,13 @@ def validate_manifest(pack: dict, manifest: dict, public: bool = False) -> list[
     unlockables = (((pack.get("static") or {}).get("data") or {}).get("unlockables") or {})
     if manifest.get("unlockables_count") != len(unlockables):
         e.append("manifest unlockables_count mismatch")
-    for k, digest in (manifest.get("components_sha256") or {}).items():
+    comps = manifest.get("components_sha256") or {}
+    if "rule_pack" in comps:
+        e.append("manifest components_sha256 must not contain rule_pack")
+    for req_k in ("meta", "static", "shop_odds"):
+        if req_k not in comps:
+            e.append(f"manifest missing component hash: {req_k}")
+    for k, digest in comps.items():
         if digest != _sha(pack.get(k)):
             e.append(f"manifest component hash mismatch: {k}")
     return e

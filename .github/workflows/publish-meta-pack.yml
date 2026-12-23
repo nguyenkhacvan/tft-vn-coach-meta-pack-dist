@@ -3,7 +3,8 @@ name: publish-meta-pack
 on:
   workflow_dispatch:
   schedule:
-    - cron: "23 */6 * * *"
+    # Daily publish + manual dispatch after patch/b-patch (Spike T1 keeps separate probe schedule until ~2026-12-24)
+    - cron: "23 2 * * *"
 
 permissions:
   contents: write
